@@ -5,7 +5,7 @@
 // in frame. Skid marks and smoke are stored as fading world-space marks so a
 // drift stays visible in a still screenshot after the car has passed.
 
-import { makeCar, stepCar, checkLap, collideCars, aiInput, AI_COLORS, AI_NAMES, toKmh } from './car.js';
+import { makeCar, stepCar, checkLap, collideCars, aiInput, AI_COLORS, AI_NAMES, CLASS_KEYS, toKmh } from './car.js';
 import { trackPoint, TRACK_HALF_WIDTH } from './track.js';
 
 export const TOTAL_LAPS = 3;
@@ -15,15 +15,25 @@ export function newRace(seed = 1) {
   const cars = [];
   // Grid: two columns, player at the back (P8) so the race is a fight
   // forward — and so the cover shot can show the whole field ahead.
-  // The grid sits just PAST the start/finish line (progress 0.005..0.029),
-  // so the first crossing is a full lap: starting just BEFORE the line
-  // (0.985) counted a 1-second stub as lap 1 and showed LAP 2/3 at GO.
+  // The grid sits just PAST the start/finish line (progress 0.030..0.066),
+  // clear of the line furniture (checkers, FINISH paint, gantry beam occupy
+  // ~0.0..0.025): rows 0.012 apart on the straight, so the cars read as a
+  // straight two-column grid with the checkered line + gantry visible just
+  // behind them. The bottom-left corner is too sharp for a grid wholly
+  // before the line (rows at 0.970..0.994 point 160° apart and pile into a
+  // fan). The first crossing is a full lap: checkLap needs the half-way
+  // checkpoint before any crossing counts, so the GO crossing is not a stub
+  // lap (verified in the Node sim, T4).
+  const GRID_ROWS = [0.066, 0.054, 0.042, 0.030];
   for (let i = 0; i < FIELD_SIZE; i++) {
     const isPlayer = i === FIELD_SIZE - 1;
     const row = Math.floor(i / 2);
     const col = i % 2;
-    const progress = 0.005 + (3 - row) * 0.008;
+    const progress = GRID_ROWS[row];
     const lateral = col === 0 ? -26 : 26;
+    // The player drives a NEEDLE (long, fast); the 7 rivals cycle through
+    // the three classes so the field reads as three different silhouettes.
+    const carClass = isPlayer ? 'NEEDLE' : CLASS_KEYS[i % CLASS_KEYS.length];
     cars.push(makeCar({
       isPlayer,
       index: i,
@@ -31,6 +41,7 @@ export function newRace(seed = 1) {
       name: isPlayer ? 'YOU' : AI_NAMES[i % AI_NAMES.length],
       progress,
       lateral,
+      carClass,
     }));
   }
   return {
@@ -47,9 +58,14 @@ export function newRace(seed = 1) {
     finishOrder: [],
     message: null,
     messageUntil: 0,
+    toast: null, // {text, color, until} — corner-mastery callout, drawn by the HUD
     seed,
     events: [], // playtest log: {t, what}
   };
+}
+
+export function setToast(race, text, color, dur = 2.4) {
+  race.toast = { text, color, until: race.time + dur };
 }
 
 export function startCountdown(race) {
@@ -57,6 +73,7 @@ export function startCountdown(race) {
   race.countTime = 0;
   race.countStep = -1;
   race.time = 0;
+  race.toast = null; // a toast from the previous race must not leak into this one
   for (const car of race.cars) {
     car.speed = 0;
     car.lap = 1;
@@ -66,9 +83,17 @@ export function startCountdown(race) {
   }
 }
 
-function raceProgress(car) {
-  // Sort key: laps done, then progress. Finished cars keep their order.
-  return (car.lap - 1) + car.progress + (car.finished ? 100 : 0);
+export function raceProgress(car) {
+  // Sort key. Finished cars rank by the order they crossed the line (the
+  // first finisher is ahead, whatever their progress says — a finisher
+  // parked just past the line must not rank behind a finisher further
+  // along it). Unfinished cars rank by laps done, then distance travelled
+  // from just before the start line, wrapping at the line (so a car at
+  // 0.998, about to cross, does not rank ahead of a car at 0.02 that
+  // already crossed).
+  if (car.finished) return 1000 - (car.finishRank ?? 99);
+  const rel = ((car.progress - 0.998 + 1) % 1 + 1) % 1;
+  return (car.lap - 1) + rel;
 }
 
 export function updatePositions(race) {
@@ -102,8 +127,18 @@ export function stepRace(race, input, dt) {
   const player = race.player;
   for (const car of race.cars) {
     const inp = car.isPlayer ? input : aiInput(car, race.time, player.progress);
-    const { drifting } = stepCar(car, inp, dt, race.time);
+    const { drifting, surgeGranted, tooFast } = stepCar(car, inp, dt, race.time);
+    // Corner-mastery callouts: only the player's earn a toast. (No floater:
+    // the toast is the single callout channel — a floater saying the same
+    // thing over the road is clutter.)
+    if (car.isPlayer && surgeGranted) {
+      setToast(race, 'EARLY BRAKE · SURGE READY', '#ffe600');
+    }
+    if (car.isPlayer && tooFast) {
+      setToast(race, 'TOO FAST — WIDE LINE', '#ff4d4d');
+    }
     // Skid marks + smoke from the rear tyres while drifting or braking hard.
+    // Smoke thickens and colours with the drift tier.
     if ((drifting && Math.abs(car.speed) > 150) || (inp.brake && Math.abs(car.speed) > 220)) {
       const back = -1;
       const bx = car.x + Math.cos(car.angle) * 16 * back;
@@ -124,7 +159,8 @@ export function stepRace(race, input, dt) {
             vx: (Math.random() - 0.5) * 30,
             vy: (Math.random() - 0.5) * 30 - 12,
             life: 1,
-            size: 7 + Math.random() * 8,
+            size: (7 + Math.random() * 8) * (1 + car.driftChain * 0.12),
+            tier: car.driftChain,
           });
         }
       }
@@ -135,6 +171,7 @@ export function stepRace(race, input, dt) {
     }
     if (res === 'finish') {
       race.finishOrder.push(car.index);
+      car.finishRank = race.finishOrder.length - 1;
       if (car.isPlayer) {
         race.state = 'finished';
         race.events.push({ t: race.time, what: `player finished P${playerPosition(race)}` });
@@ -173,10 +210,13 @@ export function stepRace(race, input, dt) {
 }
 
 // Camera: follow the player with a look-ahead along its heading, clamped to
-// the world so the view never shows void.
+// the world so the view never shows void. Look-ahead is 70 world px: at the
+// v2 zoom (1.75x) that is ~122 screen px, so the player sits near the centre
+// of the frame instead of being pushed to an edge (130 pushed the player
+// under the HUD on southbound corners).
 export function cameraFor(race, viewW = 1280, viewH = 720) {
   const p = race.player;
-  const look = 130;
+  const look = 70;
   let cx = p.x + Math.cos(p.angle) * look - viewW / 2;
   let cy = p.y + Math.sin(p.angle) * look - viewH / 2;
   cx = Math.max(-40, Math.min(2600 - viewW + 40, cx));
@@ -194,9 +234,14 @@ export function drawRaceWorld(ctx, race, cam, time) {
     ctx.fillRect(-7, -2.5, 14, 5);
     ctx.restore();
   }
-  // Smoke puffs.
+  // Smoke puffs: white at tier 0, tinted toward the drift tier colour as
+  // the chain climbs, and bigger with the tier.
   for (const s of race.smoke) {
-    ctx.fillStyle = `rgba(235,235,235,${0.4 * s.life})`;
+    const tier = s.tier || 0;
+    const alpha = Math.min(0.65, 0.32 + tier * 0.06) * s.life;
+    ctx.fillStyle = tier >= 3
+      ? `rgba(255,${Math.max(60, 200 - tier * 40)},${Math.max(40, 160 - tier * 30)},${alpha})`
+      : `rgba(235,235,235,${alpha})`;
     ctx.beginPath();
     ctx.arc(s.x - cam.x, s.y - cam.y, s.size, 0, Math.PI * 2);
     ctx.fill();
