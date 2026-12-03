@@ -262,8 +262,8 @@ export function drawFinish(ctx, race, time) {
     ctx.fillText(car.finishTime ? formatLapTime(car.finishTime) : '—', 1246, y);
   });
   // Best lap + drift line on the bottom-centre pill; press-R above it, on
-  // clear grass (the grandstand banner sits at y~600+, so y=668 would land
-  // the text on top of the banner's lettering).
+  // clear grass. (v2.2: the grandstand banner that used to sit at y~600+
+  // is gone — nothing sits behind this text now.)
   text(ctx, 'PRESS R TO RACE AGAIN', 640, 566, 'bold 22px Arial, sans-serif', '#fff', 'center');
   ctx.fillStyle = 'rgba(10,12,16,0.72)';
   ctx.fillRect(380, 682, 520, 30);
