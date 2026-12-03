@@ -159,7 +159,7 @@ function mulberry32(seed) {
   };
 }
 
-// Deterministic grass decoration: tufts, tyre stacks, grandstands, trees.
+// Deterministic grass decoration: tufts, tyre stacks, trees.
 // Seeded so every run and every screenshot draws the same scenery.
 const DECOR = (() => {
   const rnd = mulberry32(20261202);
@@ -301,20 +301,13 @@ export function drawTrack(ctx, cam) {
     ctx.beginPath(); ctx.arc(sx - r * 0.3, sy - 8 - r * 0.3, r * 0.6, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Grandstand along the start straight (outside the track, bottom).
-  const g = trackPoint(0.02);
-  const gx = g.x - cx - 260;
-  const gy = g.y - cy + 150;
-  if (gx > -560 && gx < 1300 && gy > -120 && gy < 740) {
-    ctx.fillStyle = '#20242e';
-    ctx.fillRect(gx, gy, 520, 64);
-    ctx.fillStyle = '#ff5a3c';
-    ctx.fillRect(gx, gy, 520, 12);
-    ctx.fillStyle = '#f2f2f2';
-    ctx.font = 'bold 26px "Arial Black", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('MIRAGE LOOP  •  APEX DRIFT GP', gx + 260, gy + 44);
-  }
+  // v2.2: the grandstand banner that used to sit along the start straight
+  // ("MIRAGE LOOP  •  APEX DRIFT GP" strip) is REMOVED entirely. It was a
+  // world-space strip, so in any shot near the line it landed at the bottom
+  // of the frame — clipped at the left edge ("IRAGE LOOP"), colliding with
+  // the lap-time panel, and sitting behind the HUD. Cited in ALL 6 v2.1
+  // duels. The LAP banner already says the track name; the strip added
+  // nothing. Grass stays clean there now.
 }
 
 function drawFinishLine(ctx, cam) {
@@ -350,11 +343,16 @@ function drawFinishLine(ctx, cam) {
   ctx.textAlign = 'center';
   ctx.fillText('FINISH', 0, 10);
   ctx.restore();
-  // Gantry beam across the track just PAST the line (progress 0.010, on the
-  // start straight — the line itself sits in the bottom-left corner, where a
-  // beam would lie diagonally across the cars): dark strip, yellow edge,
-  // APEX DRIFT lettered along it, reading top-to-bottom.
-  const gp = trackPoint(0.010);
+  // Gantry beam across the track just PAST the line — v2.2: at progress
+  // 0.022 (~165 world px past the line), not 0.010. At 0.010 the beam sat
+  // ~25 px past the FINISH paint and its "APEX DRIFT" lettering crossed
+  // the paint (cited in the v2.1 duels: the vertical text muddied the
+  // checkered line). Now there is clean asphalt between the paint and the
+  // beam, and the beam still sits on the start straight. The line itself
+  // sits in the bottom-left corner, where a beam would lie diagonally
+  // across the cars: dark strip, yellow edge, APEX DRIFT lettered along
+  // it, reading top-to-bottom.
+  const gp = trackPoint(0.022);
   const gnx = -Math.sin(gp.angle);
   const gny = Math.cos(gp.angle);
   const gtx = Math.cos(gp.angle);
