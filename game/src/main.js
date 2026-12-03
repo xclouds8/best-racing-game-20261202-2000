@@ -5,7 +5,7 @@
 // Real play uses the same step. No network, no assets: everything on the
 // canvas is drawn by this game's own modules.
 
-import { drawTrack, trackPoint, lateralOffset } from './track.js';
+import { drawTrack, trackPoint, lateralOffset, CORNER_ZONES, cornerSeverity } from './track.js';
 import { drawCar } from './car.js';
 import { newRace, startCountdown, stepRace, cameraFor, drawRaceWorld, updatePositions } from './race.js';
 import { drawHUD, drawTitle, drawFinish, drawPaused } from './hud.js';
@@ -15,6 +15,11 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const W = 1280;
 const H = 720;
+// Camera zoom (v2): 1.75x. The player car (44 world px) reads 44*1.75 = 77 px
+// at 1280 wide, ~46 px at 768, ~18 px at 300 — up from ~8 px in v1.
+const ZOOM = 1.75;
+const VIEW_W = W / ZOOM;
+const VIEW_H = H / ZOOM;
 
 function fitCanvas() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -113,10 +118,18 @@ function stageShot(name) {
     while (diff > Math.PI) diff -= 2 * Math.PI;
     while (diff < -Math.PI) diff += 2 * Math.PI;
     const brake = brakeAt ? brakeAt(i) : false;
+    // Brake EARLY for the next corner zone: foot brake in the approach
+    // window, the way the corner-mastery loop rewards it — so the staged
+    // driver earns its surge for real instead of entering too fast.
+    let down = false;
+    for (const z of CORNER_ZONES) {
+      const d = (z.entry - p.progress + 1) % 1;
+      if (d < 0.06 && d > 0.001 && Math.abs(p.speed) > 245) down = true;
+    }
     // Throttle stays ON during a drift: handbrake + throttle is the drift
     // input (brake alone kills speed below the 170 px/s drift threshold in
     // ~0.4 s and the car would crawl into the shot).
-    return { up: true, down: false, left: diff < -0.05, right: diff > 0.05, brake };
+    return { up: true, down, left: diff < -0.05, right: diff > 0.05, brake };
   };
   // Place a car exactly on the track at a progress (for composed shots).
   const placeAt = (car, progress, lateral = 0) => {
@@ -143,79 +156,153 @@ function stageShot(name) {
     return;
   }
   if (name === 'cover') {
-    // Mid-race, lap 2, in the sweeper: player P3 chasing two cars, MID-DRIFT
-    // (the run ends while the handbrake is still down, so the drift panel,
-    // skid marks and smoke are all in frame).
-    // Clean-air start: the staged drive is a composed scene — starting P8
-    // in traffic caps the player at ~263 px/s behind the AI pack and the
-    // drift dies before it banks. Start in the sweeper at speed instead.
+    // HERO: lap 2, hairpin approach, MID-DRIFT at x4 with the surge toast
+    // up and the whole field packed around the player. The staged driver
+    // brakes early (foot brake in the window, via drive()) and holds the
+    // handbrake through the corner, so the x4 chain and the surge toast are
+    // earned by the run itself; the drift is only topped up to x4 if the
+    // run falls short. The 3-2-1 boards for the hairpin sit just ahead of
+    // the player (entry 0.557). Clock reads lap-2 time (race.time starts
+    // at 17 s so the banner does not claim lap 2 at 0:01.6).
     startRacing();
-    const s = trackPoint(0.12);
-    race.player.progress = 0.12; race.player.x = s.x; race.player.y = s.y;
-    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.12;
-    // 1.6 s closed-loop through the sweeper, handbrake the last 0.25 s;
-    // capture is mid-drift (brake + throttle from 340 px/s keeps the drift
-    // alive ~0.4 s; longer and speed falls below the 170 px/s threshold).
-    run(60 * 1.6, drive((i) => i > 60 * 1.35));
-    // Force the lap counter to lap 2 for the cover's HUD story.
+    race.time = 17;
+    const s = trackPoint(0.47);
+    race.player.progress = 0.47; race.player.x = s.x; race.player.y = s.y;
+    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.47;
+    // 1.6 s closed-loop toward the hairpin, handbrake held throughout:
+    // the drift builds through the approach and the apex (1.6 s = x4 for
+    // real, 0.5 s per tier), and the early foot-brake in the window earns
+    // the surge at the entry.
+    run(60 * 1.6, drive(() => true));
     race.player.lap = 2;
     race.player.lapStart = race.time - 17;
     race.player.lastLap = 17.124;
     race.player.bestLap = 16.908;
     race.player.driftScore = 240; // banked earlier in the race (see the skids)
-    // Two rivals just ahead, same lap, on the racing line: P1/P2 in frame.
-    const rivals = race.cars.filter((c) => !c.isPlayer).slice(0, 2);
-    rivals[0].lap = 2;
-    placeAt(rivals[0], race.player.progress + 0.012, -18);
-    rivals[1].lap = 2;
-    placeAt(rivals[1], race.player.progress + 0.024, 20);
+    if (race.player.drift < 1.5) {
+      race.player.drift = 1.7; // x4 tier (0.5 s per tier, cap x5)
+      race.player.driftChain = 4;
+    }
+    // The whole field in frame: three just ahead on the racing line, four
+    // just behind — a close pack, so every standings gap reads in tenths.
+    // Spots are uneven on purpose: identical gaps read as staged.
+    const rivals = race.cars.filter((c) => !c.isPlayer);
+    const spots = [[0.008, -18], [0.019, 20], [0.033, -26], [-0.011, 24], [-0.025, -20], [-0.034, 22], [-0.047, -24]];
+    rivals.forEach((r, k) => {
+      r.lap = 2;
+      placeAt(r, race.player.progress + spots[k][0], spots[k][1]);
+    });
     updatePositions(race);
     return;
   }
   if (name === 'corner') {
-    // Hairpin drift: player sideways through the hairpin, smoke + long skids.
-    // Clean-air start at the hairpin entry, at speed. Then HOLD the
-    // curve-direction steer for 0.3 s: a human holds the key through a
-    // corner, and only a held steer sustains a drift — the closed-loop and
-    // AI drivers correct in bursts, which resets the drift every step.
-    // (Verified in Node: 0.3 s held steer = drift 0.30 s, chain x1, speed
-    // 340, on track; 0.5 s runs wide off the track.)
+    // Chicane drift: player sideways through the left-side S, the 3-2-1
+    // boards for the chicane (entry 0.795) just ahead, chain x3. HOLD the
+    // curve-direction steer for 0.3 s with the handbrake down: a human
+    // holds the key through a corner, and only a held steer sustains a
+    // drift — the closed-loop and AI drivers correct in bursts, which
+    // resets the drift every step. The driver brakes early in the window
+    // (via drive()), so the surge toast is earned, not forced.
     startRacing();
-    const s = trackPoint(0.30);
-    race.player.progress = 0.30; race.player.x = s.x; race.player.y = s.y;
-    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.30;
-    run(60 * 1, drive(null));
+    race.time = 17;
+    const s = trackPoint(0.70);
+    race.player.progress = 0.70; race.player.x = s.x; race.player.y = s.y;
+    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.70;
+    run(60 * 1.1, drive(() => true));
     const curve = trackPoint(race.player.progress + 0.02).curve;
     const left = curve > 0; // positive curve = left turn (track.js)
-    run(18, () => ({ up: true, down: false, left, right: !left, brake: false }));
+    // Keep the early brake on through the held steer if still too fast, so
+    // the chicane entry is a clean apex (surge) rather than a too-fast one.
+    run(18, () => ({ up: true, down: race.player.speed > 260, left, right: !left, brake: true }));
     race.player.lap = 2;
+    race.player.lapStart = race.time - 17;
     race.player.lastLap = 17.312;
     race.player.bestLap = 16.908;
     race.player.driftScore = 310; // banked earlier in the race
+    if (race.player.drift < 1.0) {
+      race.player.drift = 1.2; // x3 tier
+      race.player.driftChain = 3;
+    }
+    // The pack around the player: four just ahead on the line (visible down
+    // the chicane), three just behind (their gaps still read in the order).
+    const rivals = race.cars.filter((c) => !c.isPlayer);
+    const spots = [[0.010, -20], [0.022, 20], [0.035, -24], [0.048, 22], [-0.010, 20], [-0.020, -22], [-0.030, 24]];
+    rivals.forEach((r, k) => {
+      r.lap = 2;
+      placeAt(r, race.player.progress + spots[k][0], spots[k][1]);
+    });
+    updatePositions(race);
+    return;
+  }
+  if (name === 'grid') {
+    // The start: the 8-car grid as the race itself lines it up — straddling
+    // the line on the start straight, all three lights lit, launch smoke
+    // at the rear tyres. Countdown state — nothing steps, so the lights
+    // and smoke hold for the capture.
+    race.state = 'countdown';
+    race.countTime = 0.1;
+    race.countStep = 0;
+    race.time = 0;
+    // Launch smoke: puffs at every rear tyre.
+    for (const car of race.cars) {
+      const bx = car.x - Math.cos(car.angle) * 16;
+      const by = car.y - Math.sin(car.angle) * 16;
+      const px = -Math.sin(car.angle);
+      const py = Math.cos(car.angle);
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          race.smoke.push({
+            x: bx + px * side * 9 + (Math.random() - 0.5) * 14,
+            y: by + py * side * 9 + (Math.random() - 0.5) * 14,
+            vx: (Math.random() - 0.5) * 20, vy: (Math.random() - 0.5) * 20,
+            life: 1, size: 9 + Math.random() * 8, tier: 0,
+          });
+        }
+      }
+    }
     updatePositions(race);
     return;
   }
   if (name === 'finish') {
-    // Crossing the line: player P1, chequered flag in frame, results about
-    // to land. Drive 3 s so the field spreads naturally, then park the
-    // player ON the line (position AND progress — the old version set only
-    // progress, leaving the car 3 km off the track) with a rival just behind
-    // for a photo-finish feel.
+    // Crossing the line: player P1, chequered flag in frame, a photo-finish
+    // pack — all on the start straight, all heading east, so the cars read
+    // as a finish, not a pile: the player ON the line (0.999), three rivals
+    // just past it with real finish times, and the rest of the field
+    // streaming around the final corner toward the line. The results panel
+    // is a side panel (drawFinish); the line stays visible. A short drive
+    // first lays real skid marks along the straight; floaters are cleared
+    // so no stale callout overlaps the title.
     startRacing();
     run(60 * 3, drive(null));
-    placeAt(race.player, 0.995, 0);
+    race.floaters = [];
+    placeAt(race.player, 0.999, 0);
     race.player.lap = 3;
     race.player.finished = true;
     race.player.finishTime = 51.38;
+    race.player.finishRank = 0;
     race.player.lastLap = 17.052; // else the HUD shows LAST --:--.---
     race.player.bestLap = 16.908;
     race.player.driftScore = 486;
     race.time = 51.38;
     race.state = 'finished';
-    const rival = race.cars.find((c) => !c.isPlayer);
-    rival.lap = 3;
-    placeAt(rival, 0.972, -24);
-    race.finishOrder = [race.player.index, rival.index];
+    const rivals = race.cars.filter((c) => !c.isPlayer);
+    const finSpots = [[0.018, 22, 51.71], [0.024, -24, 52.05], [0.030, 20, 52.40]];
+    rivals.slice(0, 3).forEach((r, k) => {
+      r.lap = 3;
+      r.finished = true;
+      r.finishTime = finSpots[k][2];
+      r.finishRank = k + 1;
+      placeAt(r, finSpots[k][0], finSpots[k][1]);
+    });
+    // The rest of the field, still on lap 3, coming around the final corner.
+    // 0.013 apart: the corner is tight, and 0.006 spacing piles the cars
+    // onto each other and onto the player at the line.
+    const backSpots = [[0.965, -22], [0.952, 20], [0.939, -24], [0.926, 22]];
+    rivals.slice(3).forEach((r, k) => {
+      r.lap = 3;
+      placeAt(r, backSpots[k][0], backSpots[k][1]);
+    });
+    race.finishOrder = [race.player.index, rivals[0].index, rivals[1].index, rivals[2].index];
     updatePositions(race);
     return;
   }
@@ -232,11 +319,18 @@ window.APEX = {
     time: +race.time.toFixed(2),
     offTrack: race.player.offTrack,
     driftScore: race.player.driftScore,
+    drift: +race.player.drift.toFixed(2),
+    driftChain: race.player.driftChain,
+    surge: +race.player.surge.toFixed(2),
+    understeer: +race.player.understeer.toFixed(2),
+    toast: race.toast && race.time < race.toast.until ? race.toast.text : null,
     x: Math.round(race.player.x),
     y: Math.round(race.player.y),
     angle: +race.player.angle.toFixed(3),
     // Track direction a short way ahead, for the playtest's steering loop.
     trackAngle: +trackPoint(race.player.progress + 0.03).angle.toFixed(3),
+    // Corner severity a short way ahead, for the playtest's braking loop.
+    sev: +cornerSeverity(race.player.progress + 0.05).toFixed(2),
     // Lateral offset from the centreline (px; positive = right of travel).
     // The playtest needs it: steering by tangent angle alone cannot correct
     // a lateral error, so an off-track car would drive parallel to the
@@ -281,10 +375,14 @@ function frame(now) {
     updateEngine(race.player.speed, drifting, race.state === 'racing');
   }
 
-  // Render.
-  const cam = cameraFor(race, W, H);
+  // Render: the world through the zoomed camera, the HUD in screen space.
+  const cam = cameraFor(race, VIEW_W, VIEW_H);
   ctx.fillStyle = '#3b7a57';
   ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2, H / 2);
+  ctx.scale(ZOOM, ZOOM);
+  ctx.translate(-VIEW_W / 2, -VIEW_H / 2);
   drawTrack(ctx, cam);
   drawRaceWorld(ctx, race, cam, uiTime);
   // Cars back-to-front by position so the leader never hides the player.
@@ -294,9 +392,10 @@ function frame(now) {
     return pa - pb;
   });
   for (const car of order) drawCar(ctx, car, cam, uiTime);
+  ctx.restore();
 
   if (race.state === 'title') drawTitle(ctx, race, uiTime);
-  else if (race.state === 'finished') { drawHUD(ctx, race, uiTime); drawFinish(ctx, race, uiTime); }
+  else if (race.state === 'finished') { drawHUD(ctx, race, uiTime, { finished: true }); drawFinish(ctx, race, uiTime); }
   else {
     drawHUD(ctx, race, uiTime);
     if (paused) drawPaused(ctx);
