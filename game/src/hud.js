@@ -52,40 +52,44 @@ export function drawHUD(ctx, race, time, opts = {}) {
   const finished = !!opts.finished;
 
   if (!finished) {
-    // Top-left: position + lap.
-    panel(ctx, 16, 14, 218, 92);
+    // Top-left: position only (v2.1 consolidation — the LAP line duplicated
+    // the giant banner, so it goes; the panel shrinks to the one number).
+    panel(ctx, 16, 14, 218, 56);
     text(ctx, `P${pos} / 8`, 30, 52, 'bold 34px Arial, sans-serif', pos <= 3 ? YELLOW : '#fff');
-    text(ctx, `LAP ${Math.min(player.lap, TOTAL_LAPS)} / ${TOTAL_LAPS}`, 30, 88, 'bold 22px Arial, sans-serif', '#fff');
-    // Drift chain under the lap panel while drifting. Threshold 0.15 s (not
-    // 0.3): the staged drift shots hold ~0.25 s of drift, and the panel is the
-    // visible proof the chain system exists — at 0.3 it never appeared.
-    // Tier colour + a bar to the next tier + the surge meter live here.
+    // Drift chain under the position panel while drifting. Threshold 0.15 s
+    // (not 0.3): the staged drift shots hold ~0.25 s of drift, and the
+    // panel is the visible proof the chain system exists — at 0.3 it never
+    // appeared. Tier colour + a bar to the next tier + the surge meter live
+    // here. The old hint line ("SURGE — BRAKE EARLY, CLEAN APEX") is gone:
+    // it duplicated the toast's message, and the panel is shorter without a
+    // surge running (58) than with one (84).
     if (player.drift > 0.15) {
       const tierColor = DRIFT_TIER_COLORS[Math.max(0, player.driftChain - 1)];
-      panel(ctx, 16, 114, 218, 84);
-      text(ctx, `DRIFT x${player.driftChain}  +${Math.round(player.drift * 100) * player.driftChain}`, 30, 142, 'bold 20px Arial, sans-serif', tierColor);
+      const driftH = player.surge > 0 ? 84 : 58;
+      panel(ctx, 16, 78, 218, driftH);
+      text(ctx, `DRIFT x${player.driftChain}  +${Math.round(player.drift * 100) * player.driftChain}`, 30, 106, 'bold 20px Arial, sans-serif', tierColor);
       // Bar to the next tier (0.5 s per tier, capped at x5).
       ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(30, 150, 190, 8);
+      ctx.fillRect(30, 114, 190, 8);
       ctx.fillStyle = tierColor;
       const frac = player.driftChain >= 5 ? 1 : (player.drift % 0.5) / 0.5;
-      ctx.fillRect(30, 150, 190 * frac, 8);
+      ctx.fillRect(30, 114, 190 * frac, 8);
       // Surge meter: filled while the exit surge runs.
       if (player.surge > 0) {
-        text(ctx, 'SURGE', 30, 184, 'bold 16px Arial, sans-serif', '#ff9d00');
+        text(ctx, 'SURGE', 30, 148, 'bold 16px Arial, sans-serif', '#ff9d00');
         ctx.fillStyle = 'rgba(255,255,255,0.18)';
-        ctx.fillRect(100, 172, 120, 10);
+        ctx.fillRect(100, 136, 120, 10);
         ctx.fillStyle = '#ff9d00';
-        ctx.fillRect(100, 172, 120 * (player.surge / SURGE_TIME), 10);
-      } else {
-        text(ctx, 'SURGE — BRAKE EARLY, CLEAN APEX', 30, 184, 'bold 13px Arial, sans-serif', 'rgba(255,255,255,0.65)');
+        ctx.fillRect(100, 136, 120 * (player.surge / SURGE_TIME), 10);
       }
     }
 
     // Top-right: speed readout + speed bar (orange while surging).
     panel(ctx, 1046, 14, 218, 106);
     text(ctx, String(toKmh(player.speed)), 1248, 58, 'bold 44px Arial, sans-serif', player.surge > 0 ? '#ff9d00' : YELLOW, 'right');
-    text(ctx, player.surge > 0 ? 'KM/H  SURGE' : 'KM/H', 1248, 84, 'bold 16px Arial, sans-serif', CYAN, 'right');
+    // Just KM/H: the old " SURGE" suffix was a third surge label (toast +
+    // drift-panel meter already say it); the orange number + bar say it here.
+    text(ctx, 'KM/H', 1248, 84, 'bold 16px Arial, sans-serif', CYAN, 'right');
     ctx.fillStyle = 'rgba(255,255,255,0.18)';
     ctx.fillRect(1060, 100, 190, 8);
     ctx.fillStyle = player.surge > 0 ? '#ff9d00' : YELLOW;
@@ -111,35 +115,49 @@ export function drawHUD(ctx, race, time, opts = {}) {
       text(ctx, race.toast.text, 640, 118, 'bold 22px Arial, sans-serif', race.toast.color, 'center');
     }
 
-    // Bottom-left: lap times.
-    panel(ctx, 16, 606, 250, 100);
-    text(ctx, 'LAST  ' + formatLapTime(player.lastLap), 30, 640, 'bold 18px Arial, sans-serif', '#fff');
-    text(ctx, 'BEST  ' + formatLapTime(player.bestLap), 30, 668, 'bold 18px Arial, sans-serif', CYAN);
-    text(ctx, 'DRIFT  ' + player.driftScore + ' PTS', 30, 696, 'bold 18px Arial, sans-serif', YELLOW);
+    // Bottom-left: lap times. (v2.1: the DRIFT PTS line is gone — it was a
+    // second drift number next to the drift panel's live chain value; the
+    // banked total still shows on the finish screen.)
+    panel(ctx, 16, 624, 250, 82);
+    text(ctx, 'LAST  ' + formatLapTime(player.lastLap), 30, 658, 'bold 18px Arial, sans-serif', '#fff');
+    text(ctx, 'BEST  ' + formatLapTime(player.bestLap), 30, 686, 'bold 18px Arial, sans-serif', CYAN);
 
-    // Bottom-right: named running order (8 rows: position, car NAME, gap in
-    // tenths to the car ahead) + minimap. They sit ABOVE the controls pill
-    // (pill top y=682): 8 rows at step 15 from y=566 end at 671, inside a
-    // 546..682 panel — the 8th row is never hidden behind the pill.
+    // Bottom-right: named running order + minimap. v2.1: the band is taller
+    // (498..682, was 546..682) — the order rows breathe at step 20 with a
+    // class tag after each name ("YOU · NEEDLE"), and the minimap grows
+    // 240x136 -> 236x184 so the track shape reads at 300 px. Both sit ABOVE
+    // the controls pill (top y=682) and over grass south of the road on the
+    // start straight; the 8th row ends at 664, never behind the pill.
+    // Widths are measured, not guessed: the worst row ("6 ORBIT · NEEDLE",
+    // 13 px name + 11 px tag = 117.9 px) ends at 963.9, and the gap column
+    // ("+0.2" at 12 px) starts at 981 — 17 px clear.
     const order = sortedOrder(race.cars);
-    panel(ctx, 824, 546, 188, 136);
+    panel(ctx, 824, 498, 192, 184);
     order.forEach((car, i) => {
-      const y = 566 + i * 15;
-      ctx.font = 'bold 13px Arial, sans-serif';
+      const y = 524 + i * 20;
       ctx.textAlign = 'left';
       if (car.isPlayer) {
         ctx.fillStyle = '#a6ff00';
-        ctx.fillRect(828, y - 12, 180, 14);
+        ctx.fillRect(828, y - 14, 184, 18);
       }
       ctx.fillStyle = car.color;
-      ctx.fillRect(834, y - 10, 10, 10);
+      ctx.fillRect(832, y - 11, 11, 11);
       ctx.fillStyle = car.isPlayer ? '#111' : '#ddd';
-      ctx.fillText(`${i + 1}  ${car.name}`, 848, y);
+      ctx.font = 'bold 13px Arial, sans-serif';
+      const nameText = `${i + 1} ${car.name}`;
+      ctx.fillText(nameText, 846, y);
+      // Class tag: smaller, same row — the classes exist in the sim, now
+      // their names read on the cover too.
+      const nameW = ctx.measureText(nameText).width;
+      ctx.font = 'bold 11px Arial, sans-serif';
+      ctx.fillStyle = car.isPlayer ? '#111' : CYAN;
+      ctx.fillText(` · ${car.cls}`, 846 + nameW + 2, y);
       ctx.textAlign = 'right';
+      ctx.font = 'bold 12px Arial, sans-serif';
       ctx.fillStyle = car.isPlayer ? '#111' : '#aaa';
-      ctx.fillText(gapToAhead(order, i), 1004, y);
+      ctx.fillText(gapToAhead(order, i), 1012, y);
     });
-    drawMinimap(ctx, 1024, 546, 240, 136, race.cars);
+    drawMinimap(ctx, 1028, 498, 236, 184, race.cars);
 
     // Bottom-centre: controls hint on a pill with padding — never clipped.
     ctx.fillStyle = 'rgba(10,12,16,0.72)';
@@ -154,7 +172,7 @@ export function drawHUD(ctx, race, time, opts = {}) {
   } else {
     // Finished: only the minimap stays from the HUD — the results live in
     // the side panel drawFinish draws, not stacked over the road.
-    drawMinimap(ctx, 1024, 546, 240, 136, race.cars);
+    drawMinimap(ctx, 1028, 498, 236, 184, race.cars);
   }
 
   // Countdown lights. The gantry sits high (cy=190, below the lap banner)
