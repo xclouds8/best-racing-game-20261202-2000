@@ -11,6 +11,16 @@ export const TRACK_HALF_WIDTH = 58; // asphalt half-width in world px
 export const TRACK_NAME = 'MIRAGE LOOP';
 export const TRACK_LENGTH_M = 4120; // display length, metres
 
+// Corner-mastery zones: the two corners that reward an early brake. `entry`
+// is where the corner bites (severity peak just past it); `target` is the
+// entry speed (world px/s) a clean apex needs. Brake boards sit 3-2-1 ahead
+// of each entry. Entries measured from the curvature scan (3 Des 2026):
+// hairpin peak 0.628, chicane S peak 0.809.
+export const CORNER_ZONES = [
+  { name: 'HAIRPIN', entry: 0.557, target: 260 },
+  { name: 'CHICANE', entry: 0.795, target: 260 },
+];
+
 // Control points (world px). World is about 2600 x 1700; y grows downwards.
 // The loop runs clockwise: start/finish at the bottom straight, heading right.
 const CONTROL = [
@@ -259,6 +269,8 @@ export function drawTrack(ctx, cam) {
 
   // Start/finish: checkered band across the asphalt + FINISH painted on it.
   drawFinishLine(ctx, cam);
+  // 3-2-1 brake boards before the hairpin and the chicane.
+  drawBrakeBoards(ctx, cam);
 
   // Tyre stacks.
   for (const [x, y] of DECOR.stacks) {
@@ -338,12 +350,79 @@ function drawFinishLine(ctx, cam) {
   ctx.textAlign = 'center';
   ctx.fillText('FINISH', 0, 10);
   ctx.restore();
+  // Gantry beam across the track just PAST the line (progress 0.010, on the
+  // start straight — the line itself sits in the bottom-left corner, where a
+  // beam would lie diagonally across the cars): dark strip, yellow edge,
+  // APEX DRIFT lettered along it, reading top-to-bottom.
+  const gp = trackPoint(0.010);
+  const gnx = -Math.sin(gp.angle);
+  const gny = Math.cos(gp.angle);
+  const gtx = Math.cos(gp.angle);
+  const gty = Math.sin(gp.angle);
+  ctx.save();
+  ctx.translate(gp.x - cam.x, gp.y - cam.y);
+  ctx.rotate(gp.angle);
+  ctx.fillStyle = '#16181d';
+  ctx.fillRect(-9, -TRACK_HALF_WIDTH - 14, 18, (TRACK_HALF_WIDTH + 14) * 2);
+  ctx.fillStyle = '#ffe600';
+  ctx.fillRect(-9, -TRACK_HALF_WIDTH - 14, 3, (TRACK_HALF_WIDTH + 14) * 2);
+  ctx.fillRect(6, -TRACK_HALF_WIDTH - 14, 3, (TRACK_HALF_WIDTH + 14) * 2);
+  ctx.rotate(Math.cos(gp.angle) >= 0 ? Math.PI / 2 : -Math.PI / 2);
+  ctx.fillStyle = '#ffe600';
+  ctx.font = 'bold 15px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('A P E X   D R I F T', 0, 5);
+  ctx.restore();
   // Gantry posts at both edges.
   for (const side of [-1, 1]) {
     const px = p.x + nx * side * (TRACK_HALF_WIDTH + 14) - cam.x;
     const py = p.y + ny * side * (TRACK_HALF_WIDTH + 14) - cam.y;
     ctx.fillStyle = '#d8232a';
     ctx.fillRect(px - 5, py - 5, 10, 10);
+  }
+}
+
+// Physical 3-2-1 brake boards beside the asphalt before each corner zone:
+// yellow boards with a big black number, on the outside of the corner (left
+// of the travel direction on this clockwise loop), with a post to the kerb.
+function drawBrakeBoards(ctx, cam) {
+  for (const zone of CORNER_ZONES) {
+    for (let j = 3; j >= 1; j--) {
+      const prog = zone.entry - (4 - j) * 0.012;
+      const p = trackPoint(prog);
+      const nx = -Math.sin(p.angle);
+      const ny = Math.cos(p.angle);
+      const bx = p.x + nx * (TRACK_HALF_WIDTH + 36);
+      const by = p.y + ny * (TRACK_HALF_WIDTH + 36);
+      const sx = bx - cam.x;
+      const sy = by - cam.y;
+      if (sx < -40 || sx > 1360 || sy < -40 || sy > 760) continue;
+      // Post from the board down to the kerb.
+      ctx.strokeStyle = '#222';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(p.x + nx * (TRACK_HALF_WIDTH + 4) - cam.x, p.y + ny * (TRACK_HALF_WIDTH + 4) - cam.y);
+      ctx.stroke();
+      // Board: yellow square, black border, number kept upright.
+      let rot = p.angle;
+      if (Math.cos(rot) < 0) rot += Math.PI;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(rot);
+      ctx.fillStyle = '#ffe600';
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 3;
+      ctx.fillRect(-14, -14, 28, 28);
+      ctx.strokeRect(-14, -14, 28, 28);
+      ctx.fillStyle = '#111';
+      ctx.font = 'bold 22px Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(j), 0, 1);
+      ctx.restore();
+      ctx.textBaseline = 'alphabetic';
+    }
   }
 }
 
