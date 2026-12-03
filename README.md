@@ -17,7 +17,7 @@ Open `game/index.html` in a desktop browser (or `node serve.ts` and visit http:/
 ## Structure
 
 - `game/src/track.js` — the Mirage Loop spline, kerbs, finish line, minimap
-- `game/src/car.js` — car physics, drift, AI driving, car drawing
+- `game/src/car.js` — car physics, drift, AI driving, car drawing, 3 car classes (NEEDLE/BRICK/WASP)
 - `game/src/race.js` — race states, positions, skid marks, smoke, camera
 - `game/src/hud.js` — HUD panels, countdown, title and finish screens
 - `game/src/audio.js` — synthesised engine, skid and jingle (WebAudio, no files)
