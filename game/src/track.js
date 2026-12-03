@@ -449,19 +449,20 @@ export function drawMinimap(ctx, x, y, w, h, cars) {
   }
   ctx.closePath();
   ctx.strokeStyle = '#9aa0aa';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4; // v2.1: was 3 — the outline must survive at 300 px
   ctx.stroke();
   // Finish tick.
   const f = pts[0];
   ctx.fillStyle = '#fff';
-  ctx.fillRect(ox + f[0] * s - 2, oy + f[1] * s - 2, 4, 4);
-  // Cars as dots; player larger with a white ring.
+  ctx.fillRect(ox + f[0] * s - 3, oy + f[1] * s - 3, 6, 6);
+  // Cars as dots; player larger with a white ring. v2.1: bigger dots (was
+  // 3.5 / 5) so the pack reads at 300 px.
   for (const car of cars) {
     const px = ox + car.x * s;
     const py = oy + car.y * s;
     ctx.fillStyle = car.color;
     ctx.beginPath();
-    ctx.arc(px, py, car.isPlayer ? 5 : 3.5, 0, Math.PI * 2);
+    ctx.arc(px, py, car.isPlayer ? 6 : 4.5, 0, Math.PI * 2);
     ctx.fill();
     if (car.isPlayer) {
       ctx.strokeStyle = '#fff';
