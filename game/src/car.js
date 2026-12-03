@@ -19,11 +19,14 @@ export const AI_NAMES = ['VEX', 'NOVA', 'JOLT', 'PIXI', 'ORBIT', 'DUSK', 'BLITZ'
 // read differently. NEEDLE is long/narrow and fastest; BRICK is wide/square
 // and grippiest off the line; WASP is short with exposed wheels and the
 // quickest acceleration. The silhouettes are the point: a NEEDLE, a BRICK
-// and a WASP are tellable apart at a glance on track.
+// and a WASP are tellable apart at a glance on track. v2.1 exaggerates the
+// size gaps (NEEDLE 56x16, BRICK 44x30, WASP 34x20 — was 52x18 / 44x26 /
+// 36x20) so the three shapes still read as different at 300 px wide, where
+// the v2 sizes blurred into one body shape.
 export const CAR_CLASSES = {
-  NEEDLE: { key: 'NEEDLE', len: 52, wid: 18, top: 360, accel: 300 },
-  BRICK: { key: 'BRICK', len: 44, wid: 26, top: 330, accel: 320 },
-  WASP: { key: 'WASP', len: 36, wid: 20, top: 350, accel: 330 },
+  NEEDLE: { key: 'NEEDLE', len: 56, wid: 16, top: 360, accel: 300 },
+  BRICK: { key: 'BRICK', len: 44, wid: 30, top: 330, accel: 320 },
+  WASP: { key: 'WASP', len: 34, wid: 20, top: 350, accel: 330 },
 };
 export const CLASS_KEYS = ['NEEDLE', 'BRICK', 'WASP'];
 // Drift-chain tier colours, intensifying with the tier: white -> yellow ->
@@ -298,15 +301,16 @@ export function drawCar(ctx, car, cam, time) {
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(car.angle);
-  const L = car.len; // class silhouette length (NEEDLE 52 / BRICK 44 / WASP 36)
-  const W = car.wid; // class silhouette width (NEEDLE 18 / BRICK 26 / WASP 20)
-  // WASP: exposed wheels — four black stubs sticking out past the body sides,
-  // drawn under the body so they read as wheels, not paint.
+  const L = car.len; // class silhouette length (NEEDLE 56 / BRICK 44 / WASP 34)
+  const W = car.wid; // class silhouette width (NEEDLE 16 / BRICK 30 / WASP 20)
+  // WASP: exposed wheels — four black stubs sticking out past the body
+  // sides, drawn under the body so they read as wheels, not paint. v2.1:
+  // bigger (10x8, out 6 px — was 8x6, out 4) so they read at 300 px.
   if (car.cls === 'WASP') {
     ctx.fillStyle = '#111';
     for (const fx of [L / 2 - 10, -L / 2 + 2]) {
-      ctx.fillRect(fx, -W / 2 - 4, 8, 6);
-      ctx.fillRect(fx, W / 2 - 2, 8, 6);
+      ctx.fillRect(fx, -W / 2 - 6, 10, 8);
+      ctx.fillRect(fx, W / 2 - 2, 10, 8);
     }
   }
   // Shadow.
@@ -321,13 +325,14 @@ export function drawCar(ctx, car, cam, time) {
   roundRect(ctx, -L / 2, -W / 2, L, W, 7);
   ctx.fill();
   ctx.stroke();
-  // NEEDLE: pointed nose — a triangle past the front edge.
+  // NEEDLE: pointed nose — a triangle past the front edge. v2.1: longer
+  // (+9 px, was +5) so the dart shape reads at 300 px.
   if (car.cls === 'NEEDLE') {
     ctx.fillStyle = car.color;
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(L / 2 + 5, 0);
+    ctx.moveTo(L / 2 + 9, 0);
     ctx.lineTo(L / 2 - 7, -W / 2 + 3);
     ctx.lineTo(L / 2 - 7, W / 2 - 3);
     ctx.closePath();
@@ -344,10 +349,12 @@ export function drawCar(ctx, car, cam, time) {
   ctx.fillStyle = '#1c2733';
   roundRect(ctx, -14, -W / 2 + 3, 9, W - 6, 3);
   ctx.fill();
-  // BRICK: darker square roof box — the wide, flat cabin that makes it a brick.
+  // BRICK: darker square roof box — the wide, flat cabin that makes it a
+  // brick. v2.1: darker + fuller (was 0.22 alpha, 18 wide) to match the
+  // wider 30 px body.
   if (car.cls === 'BRICK') {
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(-9, -W / 2 + 4, 18, W - 8);
+    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    ctx.fillRect(-10, -W / 2 + 3, 20, W - 6);
   }
   // Headlights (yellow) + taillights (red).
   ctx.fillStyle = '#ffe600';
