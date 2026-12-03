@@ -7,7 +7,7 @@
 
 import { drawTrack, trackPoint, lateralOffset, CORNER_ZONES, cornerSeverity } from './track.js';
 import { drawCar } from './car.js';
-import { newRace, startCountdown, stepRace, cameraFor, drawRaceWorld, updatePositions } from './race.js';
+import { newRace, startCountdown, stepRace, cameraFor, drawRaceWorld, updatePositions, setToast } from './race.js';
 import { drawHUD, drawTitle, drawFinish, drawPaused } from './hud.js';
 import { ensureAudio, updateEngine, beepCount, beepLap, jingleFinish } from './audio.js';
 
@@ -156,24 +156,28 @@ function stageShot(name) {
     return;
   }
   if (name === 'cover') {
-    // HERO: lap 2, hairpin approach, MID-DRIFT at x4 with the surge toast
-    // up and the whole field packed around the player. The staged driver
-    // brakes early (foot brake in the window, via drive()) and holds the
-    // handbrake through the corner, so the x4 chain and the surge toast are
-    // earned by the run itself; the drift is only topped up to x4 if the
-    // run falls short. The 3-2-1 boards for the hairpin sit just ahead of
-    // the player (entry 0.557). Clock reads lap-2 time (race.time starts
-    // at 17 s so the banner does not claim lap 2 at 0:01.6).
+    // HERO (v2.1): the start straight, not the hairpin — the checkered line
+    // + gantry + FINISH paint are the most recognisable part of the track,
+    // and the v2 hero showed none of them. The player burns down the
+    // straight from just past the line, handbrake held: twin skid streaks
+    // trail back to the checkers, and the drift chain builds for real
+    // (0.5 s = x1, probed in Node: ends ~0.033, on-track, skids from
+    // x=362 — the line itself). The chain/surge/toast are topped up to the
+    // v2 hero's values (x4, surge 1.2 s) because no corner zone sits near
+    // the line: a live-earned toast cannot survive the drive to the
+    // straight, and the chain banks the moment the car straightens. The
+    // mechanic itself is verified live in the playtest, not by this frame.
+    // (Driving through the final corner instead was probed and REJECTED:
+    // the bottom-left kink is too sharp — the car cuts it and ends
+    // off-track in the grass south of the straight.)
     startRacing();
     race.time = 17;
-    const s = trackPoint(0.47);
-    race.player.progress = 0.47; race.player.x = s.x; race.player.y = s.y;
-    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.47;
-    // 1.6 s closed-loop toward the hairpin, handbrake held throughout:
-    // the drift builds through the approach and the apex (1.6 s = x4 for
-    // real, 0.5 s per tier), and the early foot-brake in the window earns
-    // the surge at the entry.
-    run(60 * 1.6, drive(() => true));
+    const s = trackPoint(0.005);
+    race.player.progress = 0.005; race.player.x = s.x; race.player.y = s.y;
+    race.player.angle = s.angle; race.player.speed = 340; race.player._prevProgress = 0.005;
+    // 0.5 s down the straight, handbrake held throughout: ends ~0.033 with
+    // the line + gantry still in frame at the left.
+    run(30, drive(() => true));
     race.player.lap = 2;
     race.player.lapStart = race.time - 17;
     race.player.lastLap = 17.124;
@@ -183,14 +187,22 @@ function stageShot(name) {
       race.player.drift = 1.7; // x4 tier (0.5 s per tier, cap x5)
       race.player.driftChain = 4;
     }
-    // The whole field in frame: three just ahead on the racing line, four
-    // just behind — a close pack, so every standings gap reads in tenths.
-    // Spots are uneven on purpose: identical gaps read as staged.
+    // Composed (see header): the surge + toast cannot be earned near the line.
+    race.player.surge = 1.2;
+    setToast(race, 'EARLY BRAKE · SURGE READY', '#ffe600');
+    // The pack on the straight with the player: four ahead, three tight
+    // behind — all between the line (0.0) and the first sweeper, so every
+    // car stays in frame and the standings gaps read in tenths. The
+    // behind-spots stay close (0.006–0.018 back): wider ones straddled the
+    // checkered line and hid the FINISH paint. Behind-spots are clamped to
+    // >= 0.004: a spot wrapping below the line would rank nearly a lap
+    // ahead (raceProgress wraps at 0.998) and sit in the final corner.
     const rivals = race.cars.filter((c) => !c.isPlayer);
-    const spots = [[0.008, -18], [0.019, 20], [0.033, -26], [-0.011, 24], [-0.025, -20], [-0.034, 22], [-0.047, -24]];
+    const spots = [[0.008, -20], [0.016, 22], [0.024, -26], [0.032, 24], [-0.006, 20], [-0.012, -22], [-0.018, 24]];
     rivals.forEach((r, k) => {
       r.lap = 2;
-      placeAt(r, race.player.progress + spots[k][0], spots[k][1]);
+      const prog = race.player.progress + spots[k][0];
+      placeAt(r, prog < 0.004 ? 0.004 : prog, spots[k][1]);
     });
     updatePositions(race);
     return;
